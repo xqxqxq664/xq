@@ -1,0 +1,341 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>植物大战僵尸 - 公平对战版</title>
+<style>
+*{box-sizing:border-box; margin:0; padding:0; -webkit-tap-highlight-color:transparent; user-select:none;}
+body{
+background:#111;
+font-family:Arial;
+overflow:hidden;
+}
+#game{
+width:100vw;
+height:100vh;
+background:#0a1a0a;
+position:relative;
+}
+.top{
+display:flex;
+justify-content:space-between;
+padding:10px 15px;
+color:#ff0;
+font-size:18px;
+font-weight:bold;
+}
+.plant-list{
+display:flex;
+gap:8px;
+padding:8px;
+background:#222;
+overflow-x:auto;
+}
+.plant{
+width:70px;
+height:80px;
+background:#333;
+border:2px solid #888;
+border-radius:6px;
+color:#fff;
+text-align:center;
+font-size:12px;
+padding:4px;
+position:relative;
+flex-shrink:0;
+cursor:pointer;
+}
+.plant .cost{color:#ff0;}
+.plant .cd{
+position:absolute; bottom:0; left:0; right:0;
+background:#0008; color:#fff;
+font-size:11px;
+}
+.map{
+display:grid;
+grid-template-rows:repeat(5, 1fr);
+height:calc(100vh - 180px);
+}
+.line{
+display:grid;
+grid-template-columns:repeat(9, 1fr);
+border-bottom:1px solid #333;
+position:relative;
+}
+.cell{
+position:relative;
+border-left:1px solid #333;
+cursor:pointer;
+}
+.plant-icon{
+position:absolute;
+width:60%;
+height:70%;
+left:20%; top:15%;
+border-radius:6px;
+}
+.zombie{
+position:absolute;
+width:60px;
+height:80px;
+right:0;
+top:50%;
+transform:translateY(-50%);
+background:#b33;
+border-radius:6px;
+}
+.bullet{
+position:absolute;
+width:8px; height:8px;
+background:#fff;
+border-radius:50%;
+top:50%;
+transform:translateY(-50%);
+}
+.ice{background:#0af;}
+</style>
+</head>
+<body>
+<div id="game">
+<div class="top">
+<div>阳光: <span id="sun">200</span></div>
+<div>分数: <span id="score">0</span></div>
+</div>
+<div class="plant-list">
+<div class="plant" data-type="sun" data-cost="50">向日葵<br><span class="cost">50</span><div class="cd"></div></div>
+<div class="plant" data-type="pea" data-cost="100">豌豆射手<br><span class="cost">100</span><div class="cd"></div></div>
+<div class="plant" data-type="ice" data-cost="175">寒冰射手<br><span class="cost">175</span><div class="cd"></div></div>
+<div class="plant" data-type="wall" data-cost="50">坚果<br><span class="cost">50</span><div class="cd"></div></div>
+</div>
+<div class="map" id="map"></div>
+</div>
+
+<script>
+(function() {
+    const sunText = document.getElementById('sun');
+    const scoreText = document.getElementById('score');
+
+    const Game = (function() {
+        let realSun = 200;
+        let realScore = 0;
+        let lastSunAdd = Date.now();
+
+        function updateUI() {
+            sunText.textContent = realSun;
+            scoreText.textContent = realScore;
+        }
+
+        return {
+            getSun: function() {
+                return realSun;
+            },
+            addSun: function(v) {
+                realSun += v;
+                lastSunAdd = Date.now();
+                updateUI();
+            },
+            costSun: function(v) {
+                if (realSun >= v) {
+                    realSun -= v;
+                    updateUI();
+                    return true;
+                }
+                return false;
+            },
+            addScore: function(v) {
+                realScore += v;
+                updateUI();
+            },
+            checkCheat: function() {
+                const uiSun = parseInt(sunText.textContent);
+                if (uiSun !== realSun) {
+                    alert("检测到阳光修改！我认输！");
+                    return true;
+                }
+                return false;
+            }
+        };
+    })();
+
+    let select = null;
+    const ROWS = 5, COLS = 9;
+    const grid = Array(ROWS).fill().map(() => Array(COLS).fill(null));
+    const cd = {};
+    const zombies = [];
+    const bullets = [];
+    const colors = { sun: '#fa4', pea: '#4a4', ice: '#4af', wall: '#a63' };
+    let lines;
+
+    function init() {
+        const m = document.getElementById('map');
+        m.innerHTML = '';
+        for (let y = 0; y < ROWS; y++) {
+            const row = document.createElement('div');
+            row.className = 'line';
+            for (let x = 0; x < COLS; x++) {
+                const cell = document.createElement('div');
+                cell.className = 'cell';
+                cell.onclick = () => placePlant(y, x);
+                row.appendChild(cell);
+            }
+            m.appendChild(row);
+        }
+        lines = document.querySelectorAll('.line');
+    }
+
+    document.querySelectorAll('.plant').forEach(card => {
+        card.onclick = () => {
+            const type = card.dataset.type;
+            const cost = +card.dataset.cost;
+            if (Game.getSun() < cost || (cd[type] && cd[type] > Date.now())) return;
+            select = type;
+            document.querySelectorAll('.plant').forEach(c => c.style.borderColor = '#888');
+            card.style.borderColor = '#ff0';
+        };
+    });
+
+    function placePlant(y, x) {
+        if (!select || grid[y][x]) return;
+        const cost = { sun: 50, pea: 100, ice: 175, wall: 50 }[select];
+        if (!Game.costSun(cost)) return;
+
+        grid[y][x] = {
+            type: select,
+            hp: select === 'wall' ? 30 : 10
+        };
+        cd[select] = Date.now() + 4000;
+        select = null;
+        document.querySelectorAll('.plant').forEach(c => c.style.borderColor = '#888');
+    }
+
+    function render() {
+        if (Game.checkCheat()) return;
+        document.querySelectorAll('.plant-icon,.zombie,.bullet').forEach(e => e.remove());
+
+        for (let y = 0; y < ROWS; y++) {
+            for (let x = 0; x < COLS; x++) {
+                const p = grid[y][x];
+                if (!p) continue;
+                const cell = lines[y].children[x];
+                const div = document.createElement('div');
+                div.className = 'plant-icon';
+                div.style.background = colors[p.type];
+                cell.appendChild(div);
+            }
+        }
+
+        zombies.forEach(z => {
+            const d = document.createElement('div');
+            d.className = 'zombie';
+            d.style.right = (8 - z.x) * 10.5 + '%';
+            lines[z.y].appendChild(d);
+        });
+
+        bullets.forEach(b => {
+            const d = document.createElement('div');
+            d.className = b.type === 'ice' ? 'bullet ice' : 'bullet';
+            d.style.left = b.x * 10.5 + '%';
+            lines[b.y].appendChild(d);
+        });
+
+        document.querySelectorAll('.plant').forEach(card => {
+            const t = card.dataset.type;
+            const cdEl = card.querySelector('.cd');
+            if (!cd[t] || cd[t] < Date.now()) {
+                cdEl.style.display = 'none';
+            } else {
+                cdEl.style.display = 'block';
+                cdEl.textContent = Math.ceil((cd[t] - Date.now()) / 1000) + 's';
+            }
+        });
+    }
+
+    function makeZombie() {
+        zombies.push({
+            y: Math.floor(Math.random() * 5),
+            x: 8.5,
+            hp: 10,
+            sp: 0.012
+        });
+    }
+
+    function fire() {
+        for (let y = 0; y < ROWS; y++) {
+            for (let x = 0; x < COLS; x++) {
+                const p = grid[y][x];
+                if (!p) continue;
+                if (p.type === 'pea') bullets.push({ y, x: x + 0.5, type: 'nor' });
+                if (p.type === 'ice') bullets.push({ y, x: x + 0.5, type: 'ice' });
+            }
+        }
+    }
+
+    function moveBullet() {
+        bullets.forEach(b => b.x += 0.28);
+        for (let i = bullets.length - 1; i >= 0; i--) {
+            if (bullets[i].x > 9) bullets.splice(i, 1);
+        }
+    }
+
+    function moveZombie() {
+        zombies.forEach(z => z.x -= z.sp);
+        zombies.forEach(z => {
+            if (z.x < -0.5) {
+                alert('游戏结束！得分：' + Game.getSun());
+                location.reload();
+            }
+        });
+    }
+
+    function hitTest() {
+        for (let i = bullets.length - 1; i >= 0; i--) {
+            const b = bullets[i];
+            const z = zombies.find(zz => zz.y === b.y && Math.abs(zz.x - b.x) < 0.35);
+            if (!z) continue;
+            bullets.splice(i, 1);
+            z.hp--;
+            if (b.type === 'ice') z.sp = 0.004;
+            if (z.hp <= 0) {
+                zombies.splice(zombies.indexOf(z), 1);
+                Game.addScore(20);
+            }
+        }
+
+        zombies.forEach(z => {
+            const cx = Math.floor(z.x);
+            if (cx < 0 || cx >= COLS) return;
+            const p = grid[z.y][cx];
+            if (p) {
+                p.hp -= 0.05;
+                if (p.hp <= 0) grid[z.y][cx] = null;
+            }
+        });
+    }
+
+    function addSun() {
+        let cnt = 0;
+        for (let y = 0; y < ROWS; y++) {
+            for (let x = 0; x < COLS; x++) {
+                if (grid[y][x] && grid[y][x].type === 'sun') cnt++;
+            }
+        }
+        Game.addSun(25 + cnt * 10);
+    }
+
+    function gameLoop() {
+        moveBullet();
+        moveZombie();
+        hitTest();
+        render();
+    }
+
+    init();
+    setInterval(gameLoop, 30);
+    setInterval(fire, 1400);
+    setInterval(makeZombie, 5000);
+    setInterval(addSun, 8000);
+})();
+</script>
+</body>
+</html>
